@@ -12,6 +12,7 @@ usage:
   pkgbase loader
   pkgbase pkgnew
   pkgbase modules
+  pkgbase info
   pkgbase version
   pkgbase help
 
@@ -36,6 +37,14 @@ Updating FreeBSD-ports repository catalogue...
 ```
 
 ## Changelog
+
+**1.0**
+- Add `info` option to display versions.
+- Rework checks for `devfs(5)` mount.
+- Do not unmount `/boot/efi` on cleanup.
+- Add `column(1)` formatting for `*.pkgnew` files.
+- Use `gptzfsboot(8)` for ZFS and `gptboot(8)` for UFS bootcode.
+- Make `pkgbase(8)` even more Jails aware.
 
 **0.9**
 - Add additional checks for `-r` argument.
