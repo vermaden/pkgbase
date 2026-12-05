@@ -37,6 +37,7 @@ ARG_BENV=${ARG_BENV:-"yes"}
 ARG_JAIL=${ARG_JAIL:-"no"}
 ARG_VERS=${ARG_VERS:-""}
 LIB32_UTILS=${LIB32_UTILS:-"0"}
+UEFI_MOUNT=${UEFI_MOUNT:-"0"}
 
 # DISPLAY USAGE INFORMATION
 __usage() {
@@ -47,6 +48,7 @@ __usage() {
   echo "  ${NAME} loader"
   echo "  ${NAME} pkgnew"
   echo "  ${NAME} modules"
+  echo "  ${NAME} info"
   echo "  ${NAME} version"
   echo "  ${NAME} help"
   echo
@@ -85,35 +87,31 @@ __check_jail_chflags() {
 
 # CHECK IF devfs(5) IS MOUNTED AT /dev DIR
 __check_jail_devfs() {
-  while read DEV MNT FS GARBAGE
-  do
-    DEV_REAL="${DEV} ${MNT} ${FS}"
-    if [ "${DEV_REAL}" = "devfs /dev devfs" ]
+
+  if mount -p -t devfs \
+       | grep -q -E '^devfs[[:blank:]]+/dev[[:blank:]]+devfs[[:blank:]]+'
+  then
+
+    echo "INFO: devfs(5) filesystem mounted at /dev dir"
+
+  else
+
+    echo "INFO: trying to mount devfs(5) filesystem at /dev dir"
+
+    if ! mount -t devfs devfs /dev 1> /dev/null 2> /dev/null
     then
 
-      echo "INFO: devfs(5) filesystem mounted at /dev dir"
+      echo "NOPE: could not mount devfs(5) filesystem at /dev dir"
+      echo "HINT: 'allow.mount.devfs' and/or 'allow.mount' rights may be needed"
 
-    else
-
-      echo "INFO: trying to mount  devfs(5) filesystem at /dev dir"
-
-      if ! mount -t devfs devfs /dev 1> /dev/null 2> /dev/null
-      then
-
-        echo "NOPE: could not mount devfs(5) filesystem at /dev dir"
-        echo "HINT: allow.mount.devfs and/or allow.mount rights may be needed"
-
-        exit 1
-
-      fi
-
-      echo "INFO: successfully mounted devfs(5) filesystem at /dev dir"
+      exit 1
 
     fi
 
-  done << MOUNT
-    $( mount -p -t devfs 2> /dev/null )
-MOUNT
+    echo "INFO: successfully mounted devfs(5) filesystem at /dev dir"
+
+  fi
+
 }
 
 # ADD -L/-B ARGUMENTS IF RUNNING IN FreeBSD JAIL
@@ -134,14 +132,13 @@ __check_jailed() {
 
 # CLEAN AFTER WORK AND WHEN INTERRUPTED
 __clean() {
-  umount -f /boot/efi 1> /dev/null 2> /dev/null
   [ "${VER_REG}" != "" ] && rm -rf "/tmp/${VER_REG}"
 }
 
 # FIND *.pkgnew FILES
 __pkgnew() {
   echo "INFO: checking for configs installed as '.pkgnew' files ..."
-  find /etc /usr/local/etc -name '*.pkgnew' -ls
+  find /etc /usr/local/etc -name '*.pkgnew' -ls | column -t
   echo "INFO: if any files listed above - manually compare them like:"
   echo "INFO:   # diff -u /etc/rc.conf /etc/rc.conf.pkgnew"
   echo "INFO: and merge any necessary manual changes"
@@ -178,6 +175,8 @@ __loader() {
 
     echo "INFO: detected UFS based FreeBSD installation"
 
+    INSTALL_TYPE=UFS
+
     # UFS DETECT glabel(8) LABEL
     if echo "${BOOT_ROOT}" | grep -q '^/dev/label' 1> /dev/null 2> /dev/null
     then
@@ -197,6 +196,8 @@ __loader() {
   else
 
     echo "INFO: detected ZFS based FreeBSD installation"
+
+    INSTALL_TYPE=ZFS
 
     # ZFS DISKS DETECTION PROCESS
     BOOT_POOL=$( echo "${BOOT_ROOT}" | awk -F '/' '{print $1}' )
@@ -228,10 +229,18 @@ __loader() {
     if [ "${BOOT_INDEX}" = "" ]
     then
       echo "INFO: could not find BIOS partition on this system"
-    fi
+    else
 
-    # UPDATE BIOS FreeBSD loader(8) BOOTCODE
-    gpart bootcode -b /boot/pmbr -p /boot/gptzfsboot -i ${BOOT_INDEX} ${DISK}
+      # CHOOSE NEEDED BOOTCODE TYPE
+      case ${INSTALL_TYPE} in
+        (ZFS) BOOTCODE_TYPE=gptzfsboot ;;
+        (UFS) BOOTCODE_TYPE=gptboot    ;;
+      esac
+
+      # UPDATE BIOS FreeBSD loader(8) BOOTCODE
+      gpart bootcode -b /boot/pmbr -p /boot/${BOOTCODE_TYPE} -i ${BOOT_INDEX} ${DISK}
+
+    fi
 
     # CHECK IF UPDATE SUCCEEDED
     if [ "${?}" != "0" ]
@@ -243,66 +252,69 @@ __loader() {
     # CHECK IF UEFI IS ALREADY MOUNTED AT /boot/efi DIR
     if mount -p | grep msdosfs | awk '{print $2}' | grep -q /boot/efi
     then
-      echo "INFO: the '/boot/efi' UEFI will now be unmounted"
+      echo "INFO: UEFI partition already mounted on '/boot/efi' dir"
+    else
+      echo "INFO: will attempt to find and mount UEFI partition(s)"
+
+      # FIND UEFI PARTITION
+      BOOT_EFI=$( gpart show -p "${DISK}" | grep ' efi ' | awk '{print $3}' )
+
+      # CHECK IF WE FOUND UEFI PARTITION ON THIS DISK
+      if [ "${BOOT_EFI}" = "" ]
+      then
+        echo "INFO: could not find UEFI partition on this disk"
+      else
+
+        echo "INFO: will attempt to update UEFI bootcode"
+
+        # MAKE SURE /boot/efi DIR EXISTS
+        if ! mkdir -p /boot/efi 1> /dev/null 2> /dev/null
+        then
+          echo "NOPE: could not make sure '/boot/efi' exists"
+          exit 1
+        fi
+
+        # MOUNT UEFI PARTITION
+        if ! mount_msdosfs "/dev/${BOOT_EFI}" /boot/efi 1> /dev/null 2> /dev/null
+        then
+          echo "NOPE: could not mount(8) UEFI partition for '${DISK}' disk"
+          continue
+        fi
+
+        # SET FLAG FOR LATER umount(8) COMMAND
+        MANUAL_UEFI_UMOUNT=1
+      fi
+
     fi
 
-    # FIND UEFI PARTITION
-    BOOT_EFI=$( gpart show -p "${DISK}" | grep ' efi ' | awk '{print $3}' )
+    # UPDATE FreeBSD loader(8) WITHING PROPER ARCH
+    case $( uname -p ) in
+      (amd64)   cp /boot/loader.efi /boot/efi/efi/boot/BOOTX64.EFI  ;;
+      (aarch64) cp /boot/loader.efi /boot/efi/efi/boot/BOOTAA64.EFI ;;
+      (armv7)   cp /boot/loader.efi /boot/efi/efi/boot/BOOTARM.EFI  ;;
+    esac
 
-    # CHECK IF WE FOUND UEFI PARTITION ON THIS DISK
-    if [ "${BOOT_EFI}" = "" ]
+    # CHECK IF UPDATE SUCCEEDED
+    if [ "${?}" != "0" ]
     then
-      echo "INFO: could not find UEFI partition on this disk"
+      echo "NOPE: failed to update UEFI FreeBSD loader(8) bootcode for '${DISK}' disk"
+      exit 1
     else
+      echo "INFO: UEFI FreeBSD loader(8) bootcode updated for '${DISK}' disk"
+    fi
 
-      echo "INFO: will attempt to update UEFI bootcode"
+    # UMOUNT UEFI PARTITION
+    if [ "${MANUAL_UEFI_UMOUNT}" = "1" ]
+    then
+      umount -f /boot/efi 1> /dev/null 2> /dev/null
+    fi
 
-      # MAKE SURE /boot/efi DIR EXISTS
-      if ! mkdir -p /boot/efi 1> /dev/null 2> /dev/null
-      then
-        echo "NOPE: could not make sure '/boot/efi' exists"
-        exit 1
-      fi
-
-      # MOUNT UEFI PARTITION
-      if ! mount_msdosfs "/dev/${BOOT_EFI}" /boot/efi 1> /dev/null 2> /dev/null
-      then
-        echo "NOPE: could not mount(8) UEFI partition for '${DISK}' disk"
-        continue
-      fi
-
-      # SET FLAG FOR LATER umount(8) COMMAND
-      MANUAL_UEFI_UMOUNT=1
-
-      # UPDATE FreeBSD loader(8) WITHING PROPER ARCH
-      case $( uname -p ) in
-        (amd64)   cp /boot/loader.efi /boot/efi/efi/boot/BOOTX64.EFI  ;;
-        (aarch64) cp /boot/loader.efi /boot/efi/efi/boot/BOOTAA64.EFI ;;
-        (armv7)   cp /boot/loader.efi /boot/efi/efi/boot/BOOTARM.EFI  ;;
-      esac
-
-      # CHECK IF UPDATE SUCCEEDED
-      if [ "${?}" != "0" ]
-      then
-        echo "NOPE: failed to update UEFI FreeBSD loader(8) bootcode for '${DISK}' disk"
-        exit 1
-      else
-        echo "INFO: UEFI FreeBSD loader(8) bootcode updated for '${DISK}' disk"
-      fi
-
-      # UMOUNT UEFI PARTITION
-      if [ "${MANUAL_UEFI_UMOUNT}" = "1" ]
-      then
-        umount -f /boot/efi 1> /dev/null 2> /dev/null
-      fi
-
-      # UPDATE CHECK
-      if [ "${BOOTCODE_UPDATE_FAIL}" = "1" ]
-      then
-        echo "NOPE: failed to update BIOS bootcode for '${DISK}' disk"
-      else
-        echo "INFO: BIOS bootcode for '${DISK}' disk updated"
-      fi
+    # UPDATE CHECK
+    if [ "${BOOTCODE_UPDATE_FAIL}" = "1" ]
+    then
+      echo "NOPE: failed to update BIOS bootcode for '${DISK}' disk"
+    else
+      echo "INFO: BIOS bootcode for '${DISK}' disk updated"
     fi
 
   done
@@ -354,7 +366,7 @@ trap '__clean' 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15
 case "${1}" in
   (--version|-version|version)
     echo
-    echo "pkgbase(8) 0.9 2026/11/27"
+    echo "pkgbase(8) 1.0 2026/11/29"
     echo
     exit 1
     ;;
@@ -364,13 +376,34 @@ esac
 
 # MAIN
 case "${1}" in
+  (info)
+    echo
+    echo "  hostname: $( hostname           )"
+    echo "    kernel: $( freebsd-version -r ) (running)"
+    if [ "$( sysctl -n security.jail.jailed )" = "0" ]
+    then
+      echo "    kernel: $( freebsd-version -k ) (installed)"
+    else
+      echo "    kernel: N/A (jail)"
+    fi
+    echo "  userland: $( freebsd-version -u ) (installed)"
+    echo
+    exit 0
+    ;;
+
   (patch)
 
     # CHECK IF ITS PKGBASE SYSTEM
     __check_pkgbase
 
+    # CHECK IF WE RUN INSIDE JAIL
+    __check_jailed
+
     # SAVE KERNEL AND PACKAGES VERSION BEFORE UPGRADE
-    KERNEL_BEF=$( pkg info FreeBSD-kernel-generic | awk '/^Version/ {print $NF}' )
+    if [ "${ARG_JAIL}" != "yes" ]
+    then
+      KERNEL_BEF=$( pkg info FreeBSD-kernel-generic | awk '/^Version/ {print $NF}' )
+    fi
     PKGINFO_BEF=$( pkg info | awk '/FreeBSD-/ {print $1}' | sort -n )
 
     # shift THE 'upgrade' PARAMETER
@@ -387,8 +420,8 @@ case "${1}" in
       esac
     done
 
-    # CHECK IF WE RUN INSIDE JAIL
-    __check_jailed
+    # DISPLAY INFORMATION AT BEGINING
+    echo "INFO: will update to latest patch level for '$( freebsd-version -r )' version"
 
     # CREATE ZFS Boot Environment BEFORE CHANGES
     if [ "${ARG_BENV}" = "no" ]
@@ -432,8 +465,10 @@ case "${1}" in
       exit 1
     fi
 
+    # SAVE PACKAGES VERSION AFTER UPGRADE
     PKGINFO_AFT=$( pkg info | awk '/FreeBSD-/ {print $1}' | sort -n )
 
+    # COMPARE PACKAGES BEFORE AND AFTER UPGRADE
     if [ "${PKGINFO_BEF}" != "${PKGINFO_AFT}" ]
     then
 
@@ -450,17 +485,23 @@ case "${1}" in
 
       echo "INFO: you successfully finished patch level update"
 
-      # GET KERNEL VERSION AFTER UPDATE
-      KERNEL_AFT=$( pkg info FreeBSD-kernel-generic | awk '/^Version/ {print $NF}' )
-
-      # DISPLAY DIFFERENT MESSAGE DEPENDING IF KERNEL WAS UPDATED OR NOT
-      if [ "${KERNEL_BEF}" != "${KERNEL_AFT}" ]
+      if [ "${ARG_JAIL}" != "yes" ]
       then
-        echo "INFO: you may now restart the system with usual command"
-        echo "INFO:   # shutdown -r now"
-      else
-        echo "INFO: system patched - use 'sysutils/checkrestart' to check what to restart"
+        # GET KERNEL VERSION AFTER UPDATE
+        KERNEL_AFT=$( pkg info FreeBSD-kernel-generic | awk '/^Version/ {print $NF}' )
+
+        # DISPLAY DIFFERENT MESSAGE DEPENDING IF KERNEL WAS UPDATED OR NOT
+        if [ "${KERNEL_BEF}" != "${KERNEL_AFT}" ]
+        then
+          echo "INFO: you may now restart the system with usual command"
+          echo "INFO:   # shutdown -r now"
+        else
+          echo "INFO: system patched - use 'sysutils/checkrestart' to check what to restart"
+        fi
       fi
+
+      # DISPLAY INFORMATION ABOUT RUNNING/INSTALLED VERSIONS
+      /bin/sh ${0} info
 
     else
 
@@ -470,6 +511,8 @@ case "${1}" in
     fi
 
     ;;
+
+
 
   (upgrade)
 
@@ -729,12 +772,18 @@ case "${1}" in
     echo "INFO: you may now restart the system with usual command"
     echo "INFO:   # shutdown -r now"
 
+    # DISPLAY INFORMATION ABOUT RUNNING/INSTALLED VERSIONS
+    /bin/sh ${0} info
     ;;
+
+
 
   (loader)
     # UPGRADE FreeBSD loader(8) BOOTCODE
     __loader
     ;;
+
+
 
   (pkgnew)
     # CHECK IF ITS PKGBASE SYSTEM
@@ -744,13 +793,19 @@ case "${1}" in
     __pkgnew
     ;;
 
+
+
   (modules)
     # DISPLAY INFORMATION ABOUT MODULES FROM FreeBSD-ports-kmods REPO
     echo "INFO: check for 3rd party kmods installed from packages"
+    echo
     pkg which $( kldstat -v | awk -F '[()]' '/\.ko/ {print $2}' )
+    echo
     echo "INFO: modules at '/boot/kernel' are part of Base System"
     echo "INFO: modules at '/boot/modules' are installed by pkg(8) packages"
     ;;
+
+
 
   (*)
     # PRINT USAGE INFORMATION
