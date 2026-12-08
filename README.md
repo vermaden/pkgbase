@@ -38,6 +38,9 @@ Updating FreeBSD-ports repository catalogue...
 
 ## Changelog
 
+**1.1**
+- Make detection around UEFI bootcode even better.
+
 **1.0**
 - Add `info` option to display versions.
 - Rework checks for `devfs(5)` mount.
