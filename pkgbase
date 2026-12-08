@@ -253,6 +253,9 @@ __loader() {
     if mount -p | grep msdosfs | awk '{print $2}' | grep -q /boot/efi
     then
       echo "INFO: UEFI partition already mounted on '/boot/efi' dir"
+
+      UEFI_MOUNT=1
+
     else
       echo "INFO: will attempt to find and mount UEFI partition(s)"
 
@@ -275,8 +278,12 @@ __loader() {
         fi
 
         # MOUNT UEFI PARTITION
-        if ! mount_msdosfs "/dev/${BOOT_EFI}" /boot/efi 1> /dev/null 2> /dev/null
+        if mount_msdosfs "/dev/${BOOT_EFI}" /boot/efi 1> /dev/null 2> /dev/null
         then
+          echo "INFO: successfully mounted UEFI partition(s)"
+
+          UEFI_MOUNT=1
+        else
           echo "NOPE: could not mount(8) UEFI partition for '${DISK}' disk"
           continue
         fi
@@ -287,20 +294,23 @@ __loader() {
 
     fi
 
-    # UPDATE FreeBSD loader(8) WITHING PROPER ARCH
-    case $( uname -p ) in
-      (amd64)   cp /boot/loader.efi /boot/efi/efi/boot/BOOTX64.EFI  ;;
-      (aarch64) cp /boot/loader.efi /boot/efi/efi/boot/BOOTAA64.EFI ;;
-      (armv7)   cp /boot/loader.efi /boot/efi/efi/boot/BOOTARM.EFI  ;;
-    esac
-
-    # CHECK IF UPDATE SUCCEEDED
-    if [ "${?}" != "0" ]
+    if [ "${UEFI_MOUNT}" = "1" ]
     then
-      echo "NOPE: failed to update UEFI FreeBSD loader(8) bootcode for '${DISK}' disk"
-      exit 1
-    else
-      echo "INFO: UEFI FreeBSD loader(8) bootcode updated for '${DISK}' disk"
+      # UPDATE FreeBSD loader(8) WITHING PROPER ARCH
+      case $( uname -p ) in
+        (amd64)   cp /boot/loader.efi /boot/efi/efi/boot/BOOTX64.EFI  2> /dev/null ;;
+        (aarch64) cp /boot/loader.efi /boot/efi/efi/boot/BOOTAA64.EFI 2> /dev/null ;;
+        (armv7)   cp /boot/loader.efi /boot/efi/efi/boot/BOOTARM.EFI  2> /dev/null ;;
+      esac
+
+      # CHECK IF UPDATE SUCCEEDED
+      if [ "${?}" != "0" ]
+      then
+        echo "NOPE: failed to update UEFI FreeBSD loader(8) bootcode for '${DISK}' disk"
+        exit 1
+      else
+        echo "INFO: UEFI FreeBSD loader(8) bootcode updated for '${DISK}' disk"
+      fi
     fi
 
     # UMOUNT UEFI PARTITION
@@ -366,7 +376,7 @@ trap '__clean' 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15
 case "${1}" in
   (--version|-version|version)
     echo
-    echo "pkgbase(8) 1.0 2026/11/29"
+    echo "pkgbase(8) 1.1 2026/12/06"
     echo
     exit 1
     ;;
@@ -657,8 +667,8 @@ case "${1}" in
 
           # INSTALL FreeBSD-utilities-lib32 PACKAGE
           pkg -o ABI=FreeBSD:${VER_NUM_MJR}:$(uname -p) \
-            -o OSVERSION=${TARGET} -o IGNORE_OSVERSION=yes install \
-            -y -r FreeBSD-base FreeBSD-set-lib32
+              -o OSVERSION=${TARGET} -o IGNORE_OSVERSION=yes install \
+              -y -r FreeBSD-base FreeBSD-set-lib32
 
           # CHECK IF pkg(8) INSTALLED FreeBSD-utilities-lib32 PACKAGE
           if [ "${?}" != "0" ]
