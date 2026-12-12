@@ -84,6 +84,7 @@ root@test:~ #
 
 **1.2**
 - Add additional check it newer FreeBSD version is available.
+- Add `pkgbase(8)` man page contributed by *Cristian Yxen*.
 
 **1.1**
 - Make detection around UEFI bootcode even better.
