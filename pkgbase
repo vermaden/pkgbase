@@ -376,7 +376,7 @@ trap '__clean' 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15
 case "${1}" in
   (--version|-version|version)
     echo
-    echo "pkgbase(8) 1.1 2026/12/06"
+    echo "pkgbase(8) 1.2 2026/12/12"
     echo
     exit 1
     ;;
@@ -612,6 +612,9 @@ case "${1}" in
       exit 1
     fi
 
+    # GET INSTALLED VERSION
+    BASE_BEF=$( pkg info -o base/FreeBSD-runtime )
+
     # CHECK IF WE NEED TO DO UPGRADE INTO 'RELEASE' VERSION
     if echo "${VER_REG}" | grep -q -- '-RELEASE'
     then
@@ -654,6 +657,9 @@ case "${1}" in
         echo "HINT: if pkg(8) failed at fetch just run pkgbase(8) again"
         exit 1
       fi
+
+      # GET INSTALLED VERSION AFTER UPDATES
+      BASE_AFT=$( pkg info -o base/FreeBSD-runtime )
 
       # IF 15.0-RELEASE IS TO BE UPGRADED ADDITIONAL WORKAROUND IS NEEDED
       # PAM/zstd MOVED OUT OF runtime/utilities INTO NEW pam*/zstd* ONES
@@ -723,6 +729,9 @@ case "${1}" in
         exit 1
       fi
 
+      # GET INSTALLED VERSION AFTER UPDATES
+      BASE_AFT=$( pkg info -o base/FreeBSD-runtime )
+
       # IF 15.0-RELEASE IS TO BE UPGRADED ADDITIONAL WORKAROUND IS NEEDED
       # PAM/zstd MOVED OUT OF runtime/utilities INTO NEW pam*/zstd* ONES
       # DETAILS: https://github.com/freebsd/pkg/issues/2790
@@ -751,6 +760,12 @@ case "${1}" in
 
       fi
 
+    fi
+
+    if [ "${BASE_BEF}" = "${BASE_AFT}" ]
+    then
+      echo "INFO: newer FreeBSD version not available"
+      exit 0
     fi
 
     echo "INFO: review pkg(8) info - sometimes 'service <name> setup' is needed"
