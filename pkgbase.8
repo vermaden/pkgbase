@@ -1,7 +1,7 @@
 .\"
 .\" SPDX-License-Identifier: BSD-2-Clause
 .\"
-.Dd November 25, 2026
+.Dd December 12, 2026
 .Dt PKGBASE 8
 .Os
 .Sh NAME
@@ -24,11 +24,6 @@
 .Nm
 .Cm version
 .Sh DESCRIPTION
-.Nm 
-is a upgrade tool in FreeBSD PKGBASE world, similar to
-.Xr freebsd-update 8
-command.
-.Sh DESCRIPTION
 The 
 .Nm
 utility implements updating of a pkgbase FreeBSD system similar to the
@@ -38,9 +33,9 @@ did for non-pkgbase FreeBSD systems. It automates the upgrade and update of the 
 for boot-environment creation for ZFS based systems. It also handles the UEFI/BIOS bootcode upgrade.
 .Nm 
 can also be used to do upgrade inside a jail.
+
 .Ss Supported Subcommands and Flags
 .Bl -tag -width indent
-
 .It Xo
 .Cm help
 .Xc
@@ -56,6 +51,13 @@ Print usage information and exit.
 Upgrade the system to a new FreeBSD release. The
 .Ar VERSION
 string expects the format of the FreeBSD release string. e.g. 15.1-RELEASE or 15.2-BETA2. The -L flag omits upgrading the UEFI/BIOS bootcode. Flag -B omits creating a ZFS Boot Environment, default for UFS based systems.
+.It Xo
+.Cm patch
+.Op Fl L
+.Op Fl B
+.Xc
+.br
+Fetch and install patches for installed FreeBSD version. The -L flag omits upgrading the UEFI/BIOS bootcode. Flag -B omits creating a ZFS Boot Environment, default for UFS based systems.
 .It Xo
 .Cm loader
 .Xc
@@ -74,6 +76,11 @@ and merge any necessary changes.
 .br
 Check for 3rd party kmods installed from packages.
 .It Xo
+.Cm info
+.Xc
+.br
+Display version of running and installed FreeBSD versoins.
+.It Xo
 .Cm version
 .Xc
 .br
@@ -81,7 +88,7 @@ Print pkgbase version and exit.
 .Sh EXAMPLES
 To upgrade the system to FreeBSD 15.2-BETA2 run:
 .Pp
-.Dl pkgbase upgrade -r 15.2-BETA2
+.Dl # pkgbase upgrade -r 15.2-BETA2
 .Pp
 .Sh SEE ALSO
 .Xr freebsd-update 3 ,
@@ -89,5 +96,5 @@ To upgrade the system to FreeBSD 15.2-BETA2 run:
 .Xr zfs 8,
 .Xr gpart 8
 .Sh AUTHORS
-.Nm
+.Xr pkgbase 8
 .An was written by Slawomir Wojciech Wojtczak (vermaden) Aq Mt vermaden@interia.pl
