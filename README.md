@@ -27,7 +27,9 @@ hint:
   # freebsd-update fetch install
 ```
 
-## Example
+## Example(s)
+
+Upgrading 15.2-BETA1 to 15.2-BETA2 version.
 
 ```
 freebsd # pkgbase upgrade -r 15.2-BETA2
@@ -36,7 +38,52 @@ Updating FreeBSD-ports repository catalogue...
 (...)
 ```
 
+Upgrading 15.2-RC2 to 15.2-RELEASE version.
+
+```
+root@test:~ # uname -prism
+FreeBSD 15.2-RC2 amd64 amd64 GENERIC
+
+root@test:~ # pkgbase upgrade -r 15.2-RELEASE
+INFO: upgrading from '15.2-RC2' to '15.2-RELEASE' version
+Updating FreeBSD-ports repository catalogue...
+Fetching data: 100%  9286 KiB   1.1 MB/s    00:09    
+Processing entries: 100%
+
+(...)
+
+INFO: detected ZFS based FreeBSD installation
+partcode written to nda0p2
+bootcode written to nda0
+INFO: UEFI partition already mounted on '/boot/efi' dir
+INFO: UEFI FreeBSD loader(8) bootcode updated for '/dev/nda0' disk
+INFO: BIOS bootcode for '/dev/nda0' disk updated
+partcode written to nda1p2
+bootcode written to nda1
+INFO: UEFI partition already mounted on '/boot/efi' dir
+INFO: UEFI FreeBSD loader(8) bootcode updated for '/dev/nda1' disk
+INFO: BIOS bootcode for '/dev/nda1' disk updated
+INFO: checking for configs installed as '.pkgnew' files ...
+INFO: if any files listed above - manually compare them like:
+INFO:   # diff -u /etc/rc.conf /etc/rc.conf.pkgnew
+INFO: and merge any necessary manual changes
+INFO: you successfully finished the upgrade process
+INFO: you may now restart the system with usual command
+INFO:   # shutdown -r now
+
+  hostname: test
+    kernel: 15.2-RC2 (running)
+    kernel: 15.2-RELEASE (installed)
+  userland: 15.2-RELEASE (installed)
+
+root@test:~ #
+```
+
+
 ## Changelog
+
+**1.2**
+- Add additional check it newer FreeBSD version is available.
 
 **1.1**
 - Make detection around UEFI bootcode even better.
