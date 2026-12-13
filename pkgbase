@@ -88,7 +88,7 @@ __check_jail_chflags() {
 # CHECK IF devfs(5) IS MOUNTED AT /dev DIR
 __check_jail_devfs() {
 
-  if mount -p -t devfs \
+  if mount -p -t devfs 2> /dev/null \
        | grep -q -E '^devfs[[:blank:]]+/dev[[:blank:]]+devfs[[:blank:]]+'
   then
 
@@ -151,7 +151,7 @@ __zfsbe() {
   then
 
     # CREATE BACKUP ZFS Boot Environment
-    bectl create "pkgbase-$( uname -r )-$( date '+%Y-%m-%d-%T' )"
+    bectl create "pkgbase-$( uname -r )-$( date '+%Y-%m-%d-%T' )" 2> /dev/null
 
     # CHECK IF ZFS BOOT ENVIRONMENT WAS CREATED
     if [ "${?}" != "0" ]
@@ -214,7 +214,7 @@ __loader() {
              !s && $1 ~ /^\// && $2 ~ /^(ONLINE|DEGRADED|FAULTED|UNAVAIL|OFFLINE)$/ { print $1, $2 }' )
 
     # REMOVE PARTITIONS FROM DISKS
-    BOOT_DISK=$( echo "${BOOT_DISK}" | awk '{print $1}' | sed -e 's.p[0-9]*$..' | tr '\n' ' ' )
+    BOOT_DISK=$( echo "${BOOT_DISK}" | awk '{print $1}' | sed -e 's.p[0-9]*$..' | sed 's|.eli||g' | grep -o -E '/dev/[a-z]+[0-9]+' | tr '\n' ' ' )
 
   fi
 
@@ -250,7 +250,7 @@ __loader() {
     fi
 
     # CHECK IF UEFI IS ALREADY MOUNTED AT /boot/efi DIR
-    if mount -p | grep msdosfs | awk '{print $2}' | grep -q /boot/efi
+    if mount -p 2> /dev/null | grep msdosfs | awk '{print $2}' | grep -q /boot/efi
     then
       echo "INFO: UEFI partition already mounted on '/boot/efi' dir"
 
@@ -376,7 +376,7 @@ trap '__clean' 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15
 case "${1}" in
   (--version|-version|version)
     echo
-    echo "pkgbase(8) 1.2 2026/12/12"
+    echo "pkgbase(8) 1.3 2026/12/13"
     echo
     exit 1
     ;;
