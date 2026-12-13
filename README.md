@@ -82,6 +82,10 @@ root@test:~ #
 
 ## Changelog
 
+**1.3**
+- Improve detection of disks when GELI is used.
+- Hide pointless errors about missing /etc/fstab file.
+
 **1.2**
 - Add additional check it newer FreeBSD version is available.
 - Add `pkgbase(8)` man page contributed by *Cristian Yxen*.
