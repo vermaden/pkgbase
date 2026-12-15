@@ -56,12 +56,14 @@ INFO: detected ZFS based FreeBSD installation
 partcode written to nda0p2
 bootcode written to nda0
 INFO: UEFI partition already mounted on '/boot/efi' dir
-INFO: UEFI FreeBSD loader(8) bootcode updated for '/dev/nda0' disk
+INFO: UEFI 'boot{ARCH}.efi' FreeBSD loader(8) bootcode updated for '/dev/nda0' disk
+INFO: UEFI 'loader.efi' FreeBSD loader(8) bootcode updated for '/dev/nda0' disk
 INFO: BIOS bootcode for '/dev/nda0' disk updated
 partcode written to nda1p2
 bootcode written to nda1
 INFO: UEFI partition already mounted on '/boot/efi' dir
-INFO: UEFI FreeBSD loader(8) bootcode updated for '/dev/nda1' disk
+INFO: UEFI 'boot{ARCH}.efi' FreeBSD loader(8) bootcode updated for '/dev/nda1' disk
+INFO: UEFI 'loader.efi' FreeBSD loader(8) bootcode updated for '/dev/nda1' disk
 INFO: BIOS bootcode for '/dev/nda1' disk updated
 INFO: checking for configs installed as '.pkgnew' files ...
 INFO: if any files listed above - manually compare them like:
@@ -81,6 +83,9 @@ root@test:~ #
 
 
 ## Changelog
+
+**1.4**
+- Add loader.efi updating as specified in 15.2-RELEASE notes.
 
 **1.3**
 - Improve detection of disks when GELI is used.
