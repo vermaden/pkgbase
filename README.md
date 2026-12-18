@@ -84,12 +84,22 @@ root@test:~ #
 
 ## Changelog
 
+**1.5**
+- Support hybrid ZFS Pool layouts with different disks/labels.
+- Use more specific `/tmp/pkgbase.${VER_REG}` dir.
+- Add more hints if `pkg(8)` fails at `FreeBSD-ports-kmods` stage.
+- Workaround `pkg(8)` slow `Compressing files: ...` problem.
+- Mention possible reboot to saved ZFS Boot Environment.
+- Omit using repo dir with `patch` option.
+- Additional checks and info/error/warn messages.
+- Make code more readable where possible.
+
 **1.4**
-- Add loader.efi updating as specified in 15.2-RELEASE notes.
+- Add `loader.efi` updating as specified in 15.2-RELEASE notes.
 
 **1.3**
 - Improve detection of disks when GELI is used.
-- Hide pointless errors about missing /etc/fstab file.
+- Hide pointless errors about missing `/etc/fstab` file.
 
 **1.2**
 - Add additional check it newer FreeBSD version is available.
