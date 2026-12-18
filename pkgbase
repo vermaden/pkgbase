@@ -114,6 +114,27 @@ __check_jail_devfs() {
 
 }
 
+# FIX pkg(8) "Compressing files: ..." PROBLEM
+__fix_pkg_compress() {
+  # CHECK IF pkg(8) CONFIG EXISTS
+  if [ ! -f /usr/local/etc/pkg.conf ]
+  then
+    return
+  fi
+
+  # PUT LOWERED COMPRESSION LEVEL IF NOT SET
+  if ! grep '^[^#]' /usr/local/etc/pkg.conf 2> /dev/null | grep -q -i COMPRESSION_LEVEL
+  then
+    echo -e "\nCOMPRESSION_LEVEL=1" >> /usr/local/etc/pkg.conf
+  fi
+
+  # CHECK IF pkg(8) CONFIG WAS SUCCESSFULLY MODIFIED
+    if [ "${?}" != "0" ]
+    then
+      echo "WARN: failed to modify pkg(8) config - this can be ignored"
+    fi
+}
+
 # ADD -L/-B ARGUMENTS IF RUNNING IN FreeBSD JAIL
 __check_jailed() {
   if [ "$( sysctl -n security.jail.jailed )" = "1" ]
@@ -132,7 +153,7 @@ __check_jailed() {
 
 # CLEAN AFTER WORK AND WHEN INTERRUPTED
 __clean() {
-  [ "${VER_REG}" != "" ] && rm -rf "/tmp/${VER_REG}"
+  [ "${VER_REG}" != "" ] && rm -rf "/tmp/pkgbase.${VER_REG}"
 }
 
 # FIND *.pkgnew FILES
@@ -151,7 +172,8 @@ __zfsbe() {
   then
 
     # CREATE BACKUP ZFS Boot Environment
-    bectl create "pkgbase-$( uname -r )-$( date '+%Y-%m-%d-%T' )" 2> /dev/null
+    ZFS_BE_NAME="pkgbase-$( uname -r )-$( date '+%Y-%m-%d-%T' )"
+    bectl create "${ZFS_BE_NAME}" 2> /dev/null
 
     # CHECK IF ZFS BOOT ENVIRONMENT WAS CREATED
     if [ "${?}" != "0" ]
@@ -213,9 +235,43 @@ __loader() {
              $1 == POOL { s=0; next }
              !s && $1 ~ /^\// && $2 ~ /^(ONLINE|DEGRADED|FAULTED|UNAVAIL|OFFLINE)$/ { print $1, $2 }' )
 
-    # REMOVE PARTITIONS FROM DISKS
-    BOOT_DISK=$( echo "${BOOT_DISK}" | awk '{print $1}' | sed -e 's.p[0-9]*$..' | sed 's|.eli||g' | grep -o -E '/dev/[a-z]+[0-9]+' | tr '\n' ' ' )
+    # STRIP /dev FROM DISK AND KEEP ONLY DISKS THAT HAVE 'ONLINE' STATUS
+    BOOT_DISK=$( echo "${BOOT_DISK}" | grep ONLINE | sed -e s./dev/..g | awk '{print $1}' )
 
+    # CREATE LIST OF REAL ENTIRE DISKS
+    for DISK in ${BOOT_DISK}
+    do
+
+      # FIND DISK DEPENDING ON WAY OF NAMING USED
+      case ${DISK} in
+
+        ( gpt/* | label/* )
+          DISK=$( glabel status | grep "${DISK}" | awk '{print $3}' | sed 's|.eli||g' | sed -e 's.p[0-9]*$..' )
+          ;;
+
+        ( md* | ada* | da* | nda* )
+          DISK=$( echo "${DISK}" | awk '{print $1}' | sed 's|.eli||g' | sed -e 's.p[0-9]*$..' )
+          ;;
+
+      esac
+
+      # ADD DISK TO REMPORARY LIST
+      BOOT_DISK_TEMP=$( echo -e "${DISK}\n${BOOT_DISK_TEMP}" )
+
+    done
+
+    # SWITCH FROM TEMPORARY TO TARGET LIST
+    BOOT_DISK="${BOOT_DISK_TEMP}"
+
+    # THE 'BOOT_DISK_TEMP' VARIABLE IS NO LONGER NEEDED
+    unset BOOT_DISK_TEMP
+
+  fi
+
+  # OMIT UEFI UPDATES ON EMPTY DISK LIST
+  if [ "${BOOT_DISK}" = "" ]
+  then
+    return
   fi
 
   # LOOP FOR DISKS BOOTCODE UPGRADE
@@ -296,6 +352,17 @@ __loader() {
 
     if [ "${UEFI_MOUNT}" = "1" ]
     then
+
+      # CREATE NEEDED UEFI DIRECTORIES
+      mkdir -p /boot/efi/efi/boot /boot/efi/efi/freebsd
+
+      # CHECK IF IT WAS POSSIBLE TO CREATE NEEDED UEFI DIRECTORIES
+      if [ "${?}" != "0" ]
+      then
+        echo "NOPE: failed to create needed UEFI 'efi/boot' and 'efi/freebsd' directories"
+        exit 1
+      fi
+
       # UPDATE boot{ARCH}.efi FreeBSD loader(8) FOR PROPER ARCH
       case $( uname -p ) in
         (amd64)   cp /boot/loader.efi /boot/efi/efi/boot/bootx64.efi  2> /dev/null ;;
@@ -389,9 +456,9 @@ trap '__clean' 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15
 case "${1}" in
   (--version|-version|version)
     echo
-    echo "pkgbase(8) 1.4 2026/12/15"
+    echo "pkgbase(8) 1.5 2026/12/17"
     echo
-    exit 1
+    exit 0
     ;;
 esac
 
@@ -399,20 +466,30 @@ esac
 
 # MAIN
 case "${1}" in
+
+
+
   (info)
+
     echo
     echo "  hostname: $( hostname           )"
     echo "    kernel: $( freebsd-version -r ) (running)"
+
     if [ "$( sysctl -n security.jail.jailed )" = "0" ]
     then
       echo "    kernel: $( freebsd-version -k ) (installed)"
     else
       echo "    kernel: N/A (jail)"
     fi
+
     echo "  userland: $( freebsd-version -u ) (installed)"
     echo
+
     exit 0
+
     ;;
+
+
 
   (patch)
 
@@ -454,6 +531,9 @@ case "${1}" in
       __zfsbe
     fi
 
+    # FIX pkg(8) "Compressing files ..." PROBLEM
+    __fix_pkg_compress
+
     # FIRST UPGRADE ONLY THE pkg(8) TOOL
     pkg upgrade -y -r FreeBSD-ports pkg
 
@@ -477,14 +557,24 @@ case "${1}" in
     fi
 
     # UPGRADE KERNEL MODULES FROM FreeBSD-ports-kmods REPO
-    pkg -o REPOS_DIR=/etc/pkg,/usr/local/etc/pkg/repos,"/tmp/${VER_REG}" upgrade \
-        -y -r FreeBSD-ports-kmods
+    pkg upgrade -y -r FreeBSD-ports-kmods
 
     # CHECK IF pkg(8) PATCH LEVEL UPDATE FOR FreeBSD-ports-kmods REPO WORKED
     if [ "${?}" != "0" ]
     then
       echo "NOPE: failed to patch level update FreeBSD KMODs with pkg(8) command"
-      echo "HINT: if pkg(8) failed at fetch just run pkgbase(8) again"
+      echo "HINT: if pkg(8) failed here at upgrading 'FreeBSD-ports-kmods' stage"
+      echo "HINT: then run below commands manually to fix that"
+      echo "HINT: # pkg upgrade -y -r FreeBSD-ports-kmods"
+      echo "HINT: # pkgbase loader"
+      echo "HINT: # pkgbase pkgnew"
+      if [ "${ARG_BENV}" = "yes" ]
+      then
+        echo "HINT:"
+        echo "HINT: you can also always reboot into saved '${ZFS_BE_NAME}' ZFS Boot Environment"
+        echo "HINT: # bectl activate ${ZFS_BE_NAME}"
+        echo "HINT: # shutdown -r now"
+      fi
       exit 1
     fi
 
@@ -577,6 +667,9 @@ case "${1}" in
     # VERIFY VERSIONS FOR UPGRADE
     __ver_regex "${ARG_VERS}"
 
+    # CLEAN REPOS DIR
+    __clean
+
     # CHECK IF WE RUN INSIDE JAIL
     __check_jailed
 
@@ -589,16 +682,16 @@ case "${1}" in
     fi
 
     # CREATE DIR FOR TEMP UPGRADE REPO
-    if ! mkdir -p "/tmp/${VER_REG}" 1> /dev/null 2> /dev/null
+    if ! mkdir -p "/tmp/pkgbase.${VER_REG}" 1> /dev/null 2> /dev/null
     then
-      echo "NOPE: could not create '/tmp/${VER_REG}' dir"
+      echo "NOPE: could not create '/tmp/pkgbase.${VER_REG}' dir"
       exit 1
     fi
 
     # CHECK IF POSSIBLE TO CREATE REPO CONFIG
-    if ! touch "/tmp/${VER_REG}/repo.conf" 1> /dev/null 2> /dev/null
+    if ! touch "/tmp/pkgbase.${VER_REG}/repo.conf" 1> /dev/null 2> /dev/null
     then
-      echo "NOPE: could not create '/tmp/${VER_REG}/repo.conf' file"
+      echo "NOPE: could not create '/tmp/pkgbase.${VER_REG}/repo.conf' file"
       exit 1
     fi
 
@@ -610,9 +703,19 @@ case "${1}" in
     fi
 
     # CREATE ACTUAL REPO CONFIG
-    echo "FreeBSD-base: {
-            url: \"https://pkg.FreeBSD.org/\${ABI}/base_release_${SUFFIX}\"
-          }" > "/tmp/${VER_REG}/repo.conf"
+    echo "FreeBSD-base: {url: \"https://pkg.FreeBSD.org/\${ABI}/base_release_${SUFFIX}\"}" > "/tmp/pkgbase.${VER_REG}/repo.conf"
+
+    # FAILED TO CREATE /tmp/pkgbase.${VER_REG}/repo.conf REPO CONFIG
+    if [ "${?}" != "0" ]
+    then
+      echo "NOPE: failed to create '/tmp/pkgbase.${VER_REG}/repo.conf' repo config"
+      exit 1
+    else
+      echo "INFO: successfully created '/tmp/pkgbase.${VER_REG}/repo.conf' repo config"
+    fi
+
+    # FIX pkg(8) "Compressing files ..." PROBLEM
+    __fix_pkg_compress
 
     # FIRST UPGRADE ONLY THE pkg(8) TOOL
     pkg upgrade -y -r FreeBSD-ports pkg
@@ -730,7 +833,7 @@ case "${1}" in
       fi
 
       # DO ACTUAL FreeBSD Base System UPGRADE
-      pkg -o REPOS_DIR=/etc/pkg,/usr/local/etc/pkg/repos,"/tmp/${VER_REG}" \
+      pkg -o REPOS_DIR=/etc/pkg,/usr/local/etc/pkg/repos,"/tmp/pkgbase.${VER_REG}" \
           -o IGNORE_OSVERSION=yes upgrade \
           -y -r FreeBSD-base
 
@@ -756,7 +859,7 @@ case "${1}" in
         then
 
           # INSTALL FreeBSD-utilities-lib32 PACKAGE
-          pkg -o REPOS_DIR=/etc/pkg,/usr/local/etc/pkg/repos,"/tmp/${VER_REG}" \
+          pkg -o REPOS_DIR=/etc/pkg,/usr/local/etc/pkg/repos,"/tmp/pkgbase.${VER_REG}" \
             -o IGNORE_OSVERSION=yes install \
             -y -r FreeBSD-base FreeBSD-set-lib32
 
@@ -784,14 +887,27 @@ case "${1}" in
     echo "INFO: review pkg(8) info - sometimes 'service <name> setup' is needed"
 
     # UPGRADE KERNEL MODULES FROM FreeBSD-ports-kmods REPO
-    pkg -o REPOS_DIR=/etc/pkg,/usr/local/etc/pkg/repos,"/tmp/${VER_REG}" upgrade \
+    pkg -o REPOS_DIR=/etc/pkg,/usr/local/etc/pkg/repos,"/tmp/pkgbase.${VER_REG}" upgrade \
         -y -r FreeBSD-ports-kmods
 
     # CHECK IF pkg(8) UPGRADE FOR FreeBSD-ports-kmods REPO WORKED
     if [ "${?}" != "0" ]
     then
+      # echo "FreeBSD-base: {url: \"https://pkg.FreeBSD.org/\${ABI}/base_release_${SUFFIX}\"}" > "/tmp/pkgbase.${VER_REG}/repo.conf"
       echo "NOPE: failed to upgrade FreeBSD KMODs with pkg(8) command"
-      echo "HINT: if pkg(8) failed at fetch just run pkgbase(8) again"
+      echo "HINT: if pkg(8) failed here at upgrading 'FreeBSD-ports-kmods' stage"
+      echo "HINT: then run below commands manually to fix that"
+      echo "HINT: # echo \"FreeBSD-base: {url: \\\"https://pkg.FreeBSD.org/\\\${ABI}/base_release_${SUFFIX}\\\"}\" > \"/tmp/pkgbase.${VER_REG}/repo.conf\""
+      echo "HINT: # pkg -o REPOS_DIR=/etc/pkg,/usr/local/etc/pkg/repos,\"/tmp/pkgbase.${VER_REG}\" upgrade -y -r FreeBSD-ports-kmods"
+      echo "HINT: # pkgbase loader"
+      echo "HINT: # pkgbase pkgnew"
+      if [ "${ARG_BENV}" = "yes" ]
+      then
+        echo "HINT:"
+        echo "HINT: you can also always reboot into saved '${ZFS_BE_NAME}' ZFS Boot Environment"
+        echo "HINT: # bectl activate ${ZFS_BE_NAME}"
+        echo "HINT: # shutdown -r now"
+      fi
       exit 1
     fi
 
@@ -812,42 +928,53 @@ case "${1}" in
 
     # DISPLAY INFORMATION ABOUT RUNNING/INSTALLED VERSIONS
     /bin/sh ${0} info
+
     ;;
 
 
 
   (loader)
+
     # UPGRADE FreeBSD loader(8) BOOTCODE
     __loader
+
     ;;
 
 
 
   (pkgnew)
+
     # CHECK IF ITS PKGBASE SYSTEM
     __check_pkgbase
 
     # CHECK FOR *.pkgnew FILES
     __pkgnew
+
     ;;
 
 
 
   (modules)
+
     # DISPLAY INFORMATION ABOUT MODULES FROM FreeBSD-ports-kmods REPO
     echo "INFO: check for 3rd party kmods installed from packages"
     echo
+
     pkg which $( kldstat -v | awk -F '[()]' '/\.ko/ {print $2}' )
+
     echo
     echo "INFO: modules at '/boot/kernel' are part of Base System"
     echo "INFO: modules at '/boot/modules' are installed by pkg(8) packages"
+
     ;;
 
 
 
   (*)
+
     # PRINT USAGE INFORMATION
     __usage
+
     ;;
 
 esac
